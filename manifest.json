@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "com.github.kongzong.hourly-chime",
   "name": "Hourly Chime",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "author": "kongzong",
   "license": "MIT",
-  "description": "A Casio-style beep and notification at the top of every hour, with a configurable do-not-disturb window.",
+  "description": "A short beep at the top of every hour, with quiet hours at night (23:00-07:00 by default).",
   "kinds": ["bar-widget"],
   "entryPoints": {
     "barWidget": "Chime.qml"
