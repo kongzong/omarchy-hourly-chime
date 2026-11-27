@@ -1,7 +1,7 @@
 # Omarchy Hourly Chime
 
-A short beep at the top of every hour — a Casio-style chime in your Omarchy bar,
-silent at night.
+A short beep at the top of every hour — like the hourly signal on an old digital
+watch, in your Omarchy bar, silent at night.
 
 ![id](https://img.shields.io/badge/id-com.github.kongzong.hourly--chime-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
@@ -23,7 +23,10 @@ tells you that *time is passing*.
 
 This widget does exactly one thing and then gets out of the way: at `:00` it
 plays a single 0.08 s beep and posts one notification — "It's 09:00". No
-schedule to maintain, no dashboard, no network, no daemon.
+schedule to maintain, no dashboard, no network, no daemon. It is that hourly
+signal from a digital watch, back when the watch had a little `SIG` marker in
+the corner of the display — the kind of feature almost nobody needs and almost
+everybody recognises.
 
 **Pick this if** you lose track of time at a desk and want an audible hour
 marker, like a watch that beeps on the hour.
@@ -215,6 +218,11 @@ bar. The widget reaches the singleton through the shell's scoped lookup,
 service. Anything that must happen exactly once belongs in `Service.qml`.
 
 ## History
+
+2.3.2 says what the thing actually is, after the plain statement rather than
+instead of it: "like the hourly signal on an old digital watch". Everything so
+far described the mechanism (a beep, a window, a service); the reason anyone
+installs it is recognition — a `SIG` marker in the corner of a watch display.
 
 2.3.1 turns the chime's highlight into three pulses. One flat three-second tint
 was tried first and reported as "I didn't notice it" — a still change in
