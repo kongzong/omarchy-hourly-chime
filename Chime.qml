@@ -73,28 +73,49 @@ Panel {
   readonly property int dndStartMin: root.svc ? root.svc.dndStartMin : 23 * 60
   readonly property int dndEndMin: root.svc ? root.svc.dndEndMin : 7 * 60
 
-  // True for a few seconds right after a chime actually rings. The watch glyph
-  // only says "time", so this is what says "it just rang": the icon goes to the
-  // bar's active colour, then falls back. Transient feedback — it is NOT a
-  // third state, and it never persists across a restart. Every bar flashes,
-  // which is right: they all show the same event.
-  property bool flashOn: false
+  // Three pulses right after a chime actually rings. The watch glyph only says
+  // "time", so this is what says "it just rang": the icon goes to the bar's
+  // active colour, off, on, off, on, off over three seconds.
+  //
+  // A single flat tint was tried first and is not enough — a still change in
+  // peripheral vision reads as static, and it was reported as "I didn't notice
+  // it". A continuous blink would be the other extreme: in a desktop UI an
+  // indefinite blink reads as "something is wrong", and Omarchy's bar has no
+  // blinking idiom at all (its only bar animations are scroll and layout).
+  // Three pulses send exactly one signal, "it rang", and then stop.
+  // Transient feedback only — it is NOT a third state, never persisted, never
+  // survives a restart. Every bar pulses, which is right: they all show the
+  // same event.
+  readonly property int flashPhases: 6          // on/off pairs: 6 phases = 3 pulses
+
+  property int flashTicks: 0
+
+  // Pure so the replay in tools/repro-service.mjs can walk the whole sequence.
+  function flashActive(ticks) {
+    return ticks > 0 && ticks % 2 === 0
+  }
+
+  readonly property bool flashOn: root.flashActive(root.flashTicks)
 
   Connections {
     target: root.svc
     function onChimed() {
-      root.flashOn = true
-      flashTimer.restart()
+      // Re-arming during a pulse restarts the sequence; the first on phase is
+      // immediate because 6 is even.
+      root.flashTicks = root.flashPhases
     }
   }
 
   // Must sit at the root: a Timer nested inside KeyboardPanel would not run
   // predictably while the panel is closed, which is exactly when the chime fires.
+  // `running` is a binding, never start()/stop(), so a tick storm cannot leave
+  // it armed after the last phase.
   Timer {
     id: flashTimer
-    interval: 3000
-    repeat: false
-    onTriggered: root.flashOn = false
+    interval: 500
+    repeat: true
+    running: root.flashTicks > 0
+    onTriggered: root.flashTicks = Math.max(0, root.flashTicks - 1)
   }
 
   // -------------------------------------------------------------- i18n

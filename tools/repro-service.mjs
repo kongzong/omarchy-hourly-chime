@@ -255,6 +255,22 @@ check("widget reaches the service through the scoped lookup",
 check("widget never writes the state file itself",
       !/saveState|stateFile|FileView/.test(widgetSrc));
 
+// ------------------------------------------------------ flash pulse shape
+// The flash used to be one flat 3 s tint; it was reported as "I didn't notice
+// it". It is now three on/off pulses, so the sequence itself is worth pinning.
+vm.runInContext("this.flashActive = " + grab(widgetSrc, "flashActive") + ";", ctx);
+const seq = [];
+for (let t = 6; t >= 0; t--) seq.push(ctx.flashActive(t) ? "1" : "0");
+check("six phases are three pulses then stop", seq.join("") === "1010100", seq.join(""));
+check("the sequence ends dark, so the icon cannot stay lit", seq[seq.length - 1] === "0");
+check("pulses are 500 ms apart, i.e. 1 Hz — no photosensitivity risk",
+      /interval:\s*500/.test(widgetSrc));
+check("the pulse is re-armed by the service signal",
+      /function onChimed\(\)[\s\S]{0,200}?flashTicks = root\.flashPhases/.test(widgetSrc));
+check("the timer runs off a binding, never start()/stop()",
+      /running:\s*root\.flashTicks > 0/.test(widgetSrc)
+      && !/flashTimer\.(start|stop|restart)\(/.test(widgetSrc));
+
 // ----------------------------------------------------------- IPC structure
 // One handler, in the singleton, on a target of its own: two handlers on one
 // target and the loser is whichever registers second, with no warning.

@@ -33,9 +33,9 @@ or the machine is muted most of the day anyway.
 
 ## Features
 
-- Watch icon on the bar (bright = chime on, dimmed = chime off); it lights up in
-  the bar's own active colour for three seconds when the chime actually rings.
-  Click it to open the panel
+- Watch icon on the bar (bright = chime on, dimmed = chime off); when the chime
+  actually rings it pulses three times over three seconds in the bar's own
+  active colour. Click it to open the panel
 - **Hourly chime**: one 2000 Hz square-wave beep (0.08 s) via `paplay` + a
   notification "It's HH:00"; toggleable in the panel
 - **Do-not-disturb window**: −/+ steppers (15 min steps), default 23:00–07:00,
@@ -215,6 +215,14 @@ bar. The widget reaches the singleton through the shell's scoped lookup,
 service. Anything that must happen exactly once belongs in `Service.qml`.
 
 ## History
+
+2.3.1 turns the chime's highlight into three pulses. One flat three-second tint
+was tried first and reported as "I didn't notice it" — a still change in
+peripheral vision reads as static. It now goes on/off/on/off/on/off at 500 ms
+per phase: three pulses, one second per cycle, over and done in three seconds.
+Not a continuous blink (in a desktop UI that reads as "something is wrong", and
+Omarchy's bar has no blinking idiom — its only bar animations are scroll and
+layout), and not a new colour: still the bar's own `urgent`.
 
 2.3.0 adds the scripting surface: `omarchy-shell
 com.github.kongzong.hourly-chime.service` answers `status`, `isOn`, `enable`,
