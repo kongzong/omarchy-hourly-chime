@@ -31,6 +31,11 @@ Panel {
   // Wall-clock hour of the last chime we handled. Guarantees at most one
   // notification per hour regardless of how many ticks land in minute 0.
   property string lastFiredHour: ""
+  // True for a few seconds right after a chime actually rings. The watch glyph
+  // only says "time", so this is what says "it just rang": the icon goes to the
+  // theme accent, then falls back. Transient feedback — it is NOT a third
+  // state, and it never persists across a restart.
+  property bool flashOn: false
 
   readonly property string statePath: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/hourly-chime.json"
 
@@ -132,6 +137,18 @@ Panel {
       root.tr("hourlyChime.notificationTitle", "Hourly Chime"),
       root.tr("hourlyChime.notificationBody", "It's %1").arg(fmtTime(minOfDay))
     ])
+    // Light up in step with the sound; silent hours return above, so no flash.
+    root.flashOn = true
+    flashTimer.restart()
+  }
+
+  // Must sit at the root: a Timer nested inside KeyboardPanel would not run
+  // predictably while the panel is closed, which is exactly when the chime fires.
+  Timer {
+    id: flashTimer
+    interval: 3000
+    repeat: false
+    onTriggered: root.flashOn = false
   }
 
   // ------------------------------------------------------- minute tick
@@ -212,11 +229,19 @@ Panel {
   // Wristwatch glyph (md-watch, U+F0589) reads as "a watch", not as an alarm.
   // MDI has no "off" variant for it, so the off state is the same glyph dimmed
   // instead of a slashed bell — the shape stays stable, only the weight changes.
+  // `active` only recolours the glyph (WidgetButton: the text colour picks
+  // activeColor when active), so the flash costs no extra layout. activeColor
+  // is deliberately left alone: Omarchy's bar exposes `urgent` — which is
+  // Color.bar.active, falling back to Color.urgent — and that is the exact
+  // colour every other bar button uses when it lights up. Overriding it with
+  // the theme accent made this one icon flash a colour nothing else on the
+  // bar uses.
   BarIconButton {
     id: button
     anchors.fill: parent
     bar: root.bar
     text: "\uDB81\uDD89"
+    active: root.flashOn
     opacity: root.chimeOn ? 1.0 : 0.42
     tooltipText: root.chimeOn
                  ? root.tr("hourlyChime.tooltipOn", "Hourly chime on · quiet %1–%2")

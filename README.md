@@ -33,8 +33,9 @@ or the machine is muted most of the day anyway.
 
 ## Features
 
-- Watch icon on the bar (bright = chime on, dimmed = chime off), click to open
-  the panel
+- Watch icon on the bar (bright = chime on, dimmed = chime off); it lights up in
+  the bar's own active colour for three seconds when the chime actually rings.
+  Click it to open the panel
 - **Hourly chime**: one 2000 Hz square-wave beep (0.08 s) via `paplay` + a
   notification "It's HH:00"; toggleable in the panel
 - **Do-not-disturb window**: −/+ steppers (15 min steps), default 23:00–07:00,
@@ -162,6 +163,14 @@ translated by the shell (first-party plugins are English there too).
 ```
 
 ## History
+
+2.1.3 lights the bar icon in the bar's active colour for three seconds when the
+chime rings. The watch glyph only says *time*; the flash is what says *it just
+rang*. It uses Omarchy's own highlight colour (`bar.urgent`, i.e.
+`Color.bar.active`) rather than the theme accent, so it matches every other bar
+button that lights up. It follows the sound exactly, so quiet hours and a
+switched-off chime never flash. This is transient feedback, not a third state:
+nothing is persisted and nothing survives a restart.
 
 2.1.2 redraws the marketplace card. The old preview was a full-desktop
 screenshot, so at card size (300 px wide) the panel was a thumbnail nobody could
