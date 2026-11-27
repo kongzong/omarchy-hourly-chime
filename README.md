@@ -45,8 +45,49 @@ or the machine is muted most of the day anyway.
   per monitor, so a chime living in one of them would beep once per screen
 - **Follows the shell's display language** (Setup > Language): English,
   Simplified and Traditional Chinese ship today, switching needs no restart
+- **Scriptable**: read the state, flip the switch, move the quiet window or ring
+  once from a shell command or a keybinding (see [Scripting](#scripting))
 - If the laptop sleeps through the chime, it realigns silently on wake —
   no catch-up firing
+
+## Scripting
+
+The state lives in the plugin's service, so that is where the commands are. It
+answers on its own IPC target — the plugin id with `.service` appended — rather
+than on the bar widget's target, because the widget exists once per monitor and
+a fixed target only ever reaches one of those instances:
+
+```bash
+S=com.github.kongzong.hourly-chime.service
+omarchy-shell $S status      # {"enabled":true,"dndStart":"23:00",…}
+omarchy-shell $S isOn        # on | off
+omarchy-shell $S toggle      # on | off   (the switch, not the panel)
+omarchy-shell $S enable      # on
+omarchy-shell $S disable     # off
+omarchy-shell $S setDnd 21:30 06:45
+omarchy-shell $S ring        # ok | off | dnd
+omarchy-shell $S ping        # ok
+```
+
+- `status` is one JSON object: `enabled`, `dndStart`, `dndEnd`, `inDnd` (is *now*
+  inside the quiet window), `now`, and `lastChimedHour`.
+- `setDnd` takes two `HH:MM` values and answers with the window it now holds;
+  a malformed time answers `bad-time` and changes nothing. `setDnd 00:00 00:00`
+  turns the quiet window off — start equal to end means "never quiet".
+- `ring` is the same chime the hour fires, through the same gates: it answers
+  `off` when the chime is switched off and `dnd` inside the quiet window instead
+  of beeping, so a keybinding cannot become a way around the quiet hours.
+- Every command writes the same state file the panel writes, so the bar icon and
+  every other monitor follow along immediately.
+
+Keybinding on Omarchy 4.5 (`~/.config/hypr/bindings.lua`):
+
+```lua
+o.bind("SUPER + SHIFT + C", "Chime now", "omarchy-shell com.github.kongzong.hourly-chime.service ring")
+```
+
+The bare plugin id is the panel's target and answers `open`, `close` and
+`toggle` — that is the popup, not the switch.
 
 ## Install
 
@@ -153,7 +194,7 @@ translated by the shell (first-party plugins are English there too).
 ```
 .
 ├── manifest.json          # plugin descriptor (schemaVersion 1)
-├── Service.qml            # headless singleton: tick, state file, playback
+├── Service.qml            # headless singleton: tick, state, playback, IPC
 ├── Chime.qml              # bar icon + panel (the view; talks to the service)
 ├── chime.wav              # 2000 Hz square-wave single beep
 ├── preview.png            # marketplace card, 16:9 (drawn, not captured)
@@ -174,6 +215,13 @@ bar. The widget reaches the singleton through the shell's scoped lookup,
 service. Anything that must happen exactly once belongs in `Service.qml`.
 
 ## History
+
+2.3.0 adds the scripting surface: `omarchy-shell
+com.github.kongzong.hourly-chime.service` answers `status`, `isOn`, `enable`,
+`disable`, `toggle`, `setDnd` and `ring`. It sits in the service, on a target of
+its own, because the bar widget's IPC target belongs to a per-monitor instance
+that can neither read nor move the state. `ring` goes through the same gates as
+the hourly chime, so quiet hours still win.
 
 2.2.0 moves the timer, the state file and the playback into a headless service.
 Bar widgets are created once per monitor — the shell itself notes that a fixed

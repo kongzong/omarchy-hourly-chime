@@ -55,7 +55,8 @@ ctx.Quickshell.execDetached = function(a) { calls.push(a); };
 
 const names = ["fmtTime", "parseTime", "inDnd", "loadState", "saveState",
                "setEnabled", "shiftDndStart", "shiftDndEnd", "fireChime",
-               "msToNextMinute", "hourKey"];
+               "msToNextMinute", "hourKey",
+               "parseStrict", "setDnd", "ringNow", "statusJson"];
 const body = names.map(n => grab(serviceSrc, n)).join("\n\n");
 const expose = names.map(n => "this." + n + " = " + n + ";").join("\n");
 vm.runInContext("with (root) {\n" + body + "\n" + expose + "\n}", ctx);
@@ -164,6 +165,74 @@ root.dndStartMin = 0;
 reset(); S.shiftDndStart(-15);
 check("shifting below zero wraps to 23:45", root.dndStartMin === 1425, root.dndStartMin);
 
+// --------------------------------------------------------- fire verdicts
+// The same gates, now reporting *why* they stayed quiet — this is what the IPC
+// ring() returns to a script.
+root.chimeOn = true; root.dndStartMin = 1380; root.dndEndMin = 420;
+check("fireChime 09:00 reports ok", S.fireChime(9 * 60) === "ok");
+root.chimeOn = false;
+check("fireChime reports off when switched off", S.fireChime(9 * 60) === "off");
+root.chimeOn = true;
+check("fireChime reports dnd inside the quiet window", S.fireChime(2 * 60) === "dnd");
+
+// ------------------------------------------------------------- IPC surface
+check("parseStrict accepts 23:00", S.parseStrict("23:00") === 1380);
+check("parseStrict accepts 7:05", S.parseStrict("7:05") === 425, S.parseStrict("7:05"));
+check("parseStrict rejects 24:00 / 07:60 / 0750 / junk",
+      S.parseStrict("24:00") === -1 && S.parseStrict("07:60") === -1
+      && S.parseStrict("0750") === -1 && S.parseStrict("garbage") === -1
+      && S.parseStrict(undefined) === -1);
+
+reset();
+const setOk = S.setDnd("21:30", "06:45");
+check("setDnd writes the window and echoes it", setOk === "21:30 06:45", setOk);
+check("setDnd persists through saveState", stateWrites.length === 1
+      && JSON.parse(stateWrites[0]).dndStart === "21:30", stateWrites[0]);
+check("setDnd moved the properties", root.dndStartMin === 1290 && root.dndEndMin === 405);
+
+reset();
+const setBad = S.setDnd("21:30", "7am");
+check("setDnd rejects a bad time", setBad === "bad-time", setBad);
+check("setDnd writes nothing when it rejects",
+      stateWrites.length === 0 && root.dndStartMin === 1290 && root.dndEndMin === 405);
+
+reset();
+check("setDnd start === end is allowed (no quiet hours)",
+      S.setDnd("00:00", "00:00") === "00:00 00:00" && root.inDnd(0) === false);
+
+root.dndStartMin = 1380; root.dndEndMin = 420;
+
+// statusJson and ringNow are clock-dependent: pin the clock at 02:15 first.
+class FakeDate extends Date {
+  constructor(...args) {
+    if (args.length === 0) super(2026, 10, 27, 2, 15, 0, 0);
+    else super(...args);
+  }
+  static now() { return new Date(2026, 10, 27, 2, 15, 0, 0).getTime() }
+}
+ctx.Date = FakeDate;
+
+root.chimeOn = true; root.dndStartMin = 1380; root.dndEndMin = 420;
+root.lastFiredHour = "2026-10-27-2";
+const st = JSON.parse(S.statusJson());
+check("status reports the switch", st.enabled === true);
+check("status reports the window", st.dndStart === "23:00" && st.dndEnd === "07:00", st.dndStart + "-" + st.dndEnd);
+check("status reports 02:15 as inside quiet hours", st.now === "02:15" && st.inDnd === true, st.now + "/" + st.inDnd);
+check("status reports the last hour it rang", st.lastChimedHour === "2026-10-27-2");
+check("status keys are stable", Object.keys(st).join(",")
+      === "enabled,dndStart,dndEnd,inDnd,now,lastChimedHour", Object.keys(st).join(","));
+
+// With the clock pinned at 02:15, ringNow must be muted by the window.
+reset();
+check("ringNow inside quiet hours returns dnd", S.ringNow() === "dnd");
+check("...and stays silent", calls.length === 0 && chimeCount === 0);
+root.chimeOn = false;
+check("ringNow when switched off returns off", S.ringNow() === "off");
+root.chimeOn = true; root.dndStartMin = 0; root.dndEndMin = 0;   // no quiet hours
+reset();
+check("ringNow with no quiet hours rings", S.ringNow() === "ok" && chimeCount === 1);
+check("ringNow does not consume the hourly dedupe key", root.lastFiredHour === "2026-10-27-2");
+
 // ------------------------------------------------- timer alignment maths
 const now = new Date(2026, 10, 27, 9, 47, 13, 400);
 const ms = S.msToNextMinute.call ? S.msToNextMinute() : 0;
@@ -185,6 +254,28 @@ check("widget reaches the service through the scoped lookup",
       /serviceFor\(root\.moduleName\)/.test(widgetSrc));
 check("widget never writes the state file itself",
       !/saveState|stateFile|FileView/.test(widgetSrc));
+
+// ----------------------------------------------------------- IPC structure
+// One handler, in the singleton, on a target of its own: two handlers on one
+// target and the loser is whichever registers second, with no warning.
+const serviceTargets = [...serviceSrc.matchAll(/ipcTarget:\s*"([^"]+)"/g)].map(m => m[1]);
+const widgetTargets = [...widgetSrc.matchAll(/ipcTarget:\s*"([^"]+)"/g)].map(m => m[1]);
+check("the service declares exactly one IPC target", serviceTargets.length === 1, serviceTargets.join(","));
+check("the handler binds to it", /ShellIpc\s*\{[\s\S]{0,200}?target:\s*root\.ipcTarget/.test(serviceSrc));
+check("its target is namespaced under the plugin id",
+      serviceTargets[0] === "com.github.kongzong.hourly-chime.service", serviceTargets[0]);
+check("the widget's panel keeps the bare plugin id", widgetTargets[0] === "com.github.kongzong.hourly-chime", widgetTargets[0]);
+check("the two targets can never collide", serviceTargets[0] !== widgetTargets[0]);
+check("the widget adds no second IPC handler", !/ShellIpc\s*\{/.test(widgetSrc));
+check("No 'on' handler: QML reserves the on-prefix for signal handlers",
+      !/\bfunction on\s*\(/.test(serviceSrc) && !/\bfunction on[A-Z]/.test(serviceSrc));
+
+const ipcNames = [...serviceSrc.slice(serviceSrc.indexOf("ShellIpc {")).matchAll(/function\s+(\w+)\s*\(/g)].map(m => m[1]);
+check("IPC exposes ping/status/isOn/enable/disable/toggle/setDnd/ring",
+      ipcNames.join(",") === "ping,status,isOn,enable,disable,toggle,setDnd,ring", ipcNames.join(","));
+// IpcRegistry.call() matches the argument count exactly, so a default parameter
+// would make the method unreachable over the socket.
+check("IPC methods take no default parameters", !/function\s+\w+\([^)]*=[^)]*\)/.test(serviceSrc.slice(serviceSrc.indexOf("ShellIpc {"))));
 
 // manifest contract
 check("manifest declares the service kind", manifest.kinds.indexOf("service") !== -1);
