@@ -1,6 +1,6 @@
 // Regression test for the "chime at :00, then again ~1 minute later" bug.
 //
-// Mirrors Chime.qml's msToNextMinute() / hourKey() / onTriggered line by line,
+// Mirrors Service.qml's msToNextMinute() / hourKey() / onTriggered line by line,
 // and models QQmlTimer's clock: the next tick is scheduled relative to the
 // PREVIOUS TICK timestamp, while the Date used to compute the interval is read
 // a few ms later inside the handler.
@@ -17,7 +17,7 @@ function msToNextMinuteOld(nowMs) {
   return Math.max(1000, next.getTime() - nowMs)
 }
 
-// Chime.qml (fixed): aim at :00.050; the clamp only guards a backwards
+// Service.qml (fixed): aim at :00.050; the clamp only guards a backwards
 // clock step / DST normalisation.
 function msToNextMinuteFixed(nowMs) {
   const now = new Date(nowMs)
@@ -35,7 +35,7 @@ function stamp(ms) {
   return d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0')
 }
 
-// mode: 'old' = shipped 2.1.0, 'fixed' = current Chime.qml
+// mode: 'old' = shipped 2.1.0, 'fixed' = current Service.qml
 // latencies: handler delay in ms, cycled (models a busy shell)
 function replay(mode, latencies, startHour, minutes, verbose) {
   const start = new Date()
@@ -80,7 +80,7 @@ console.log('=== 2.1.0 shipped logic, 3 minutes around 19:00 ===')
 const oldShort = replay('old', [3, 1, 2], 19, 3, true)
 console.log('   => ' + oldShort.fires.length + ' chimes: ' + oldShort.fires.join(', ') + '\n')
 
-console.log('=== current Chime.qml, 3 minutes around 19:00 ===')
+console.log('=== current Service.qml, 3 minutes around 19:00 ===')
 const fixedShort = replay('fixed', [3, 1, 2], 19, 3, true)
 console.log('   => ' + fixedShort.fires.length + ' chimes: ' + fixedShort.fires.join(', ') + '\n')
 

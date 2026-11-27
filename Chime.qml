@@ -4,7 +4,13 @@ import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
-// Hourly chime: bar bell icon + popup panel (chime toggle + DND window).
+// Hourly chime — bar icon + popup panel (chime toggle + quiet hours).
+//
+// This file is only the view. The state file, the minute tick and the playback
+// live in Service.qml, because a bar widget is instantiated once per monitor:
+// keeping them here would ring once per display. Everything below reads the
+// service and forwards user actions to it.
+//
 // Structure copied from the official agents plugin: Panel owns lifecycle/IPC,
 // BarIconButton is the bar button, KeyboardPanel is the anchored popup panel.
 Panel {
@@ -23,21 +29,73 @@ Panel {
   // would throw ReferenceError the moment the binding is evaluated.
   readonly property color accent: Color.accent
 
-  // ------------------------------------------------------------- state
-  // chimeOn instead of enabled: Item already has `enabled`, do not shadow it
-  property bool chimeOn: false
-  property int dndStartMin: 23 * 60
-  property int dndEndMin: 7 * 60
-  // Wall-clock hour of the last chime we handled. Guarantees at most one
-  // notification per hour regardless of how many ticks land in minute 0.
-  property string lastFiredHour: ""
+  // ----------------------------------------------------------- service
+  // serviceFor() is the shell's own channel for a plugin to reach its own
+  // service, and it is scoped: pluginServiceFor() returns null unless the
+  // caller's id resolves to the requested one, so this can only ever see ours.
+  // Bar widgets are recreated per monitor and this lookup is a map read, so
+  // asking on every binding evaluation is cheap.
+  //
+  // svcProbe is the safety net. The shell reassigns its `services` map as each
+  // service registers, which normally re-evaluates the binding on its own; the
+  // probe covers a registration that lands after the bar, and gives up loudly
+  // instead of leaving an icon that silently does nothing.
+  property int svcProbe: 0
+  property int probeTries: 0
+  property bool svcGaveUp: false
+
+  readonly property var svc: {
+    root.svcProbe   // binding dependency — bumped by the probe below
+    var sh = root.bar ? root.bar.shell : null
+    if (!sh || typeof sh.serviceFor !== "function") return null
+    return sh.serviceFor(root.moduleName)
+  }
+
+  Timer {
+    running: root.svc === null && !root.svcGaveUp
+    interval: 500
+    repeat: true
+    onTriggered: {
+      if (root.svc !== null) return
+      if (root.probeTries >= 20) {
+        root.svcGaveUp = true
+        console.warn("hourly-chime: service never registered — is the plugin enabled with kinds [\"service\", ...]?")
+        return
+      }
+      root.probeTries++
+      root.svcProbe++
+    }
+  }
+
+  // Read-only mirrors of the service state, with the same defaults the service
+  // uses, so the panel still renders sanely for the tick before it loads.
+  readonly property bool chimeOn: root.svc ? root.svc.chimeOn === true : false
+  readonly property int dndStartMin: root.svc ? root.svc.dndStartMin : 23 * 60
+  readonly property int dndEndMin: root.svc ? root.svc.dndEndMin : 7 * 60
+
   // True for a few seconds right after a chime actually rings. The watch glyph
   // only says "time", so this is what says "it just rang": the icon goes to the
-  // theme accent, then falls back. Transient feedback — it is NOT a third
-  // state, and it never persists across a restart.
+  // bar's active colour, then falls back. Transient feedback — it is NOT a
+  // third state, and it never persists across a restart. Every bar flashes,
+  // which is right: they all show the same event.
   property bool flashOn: false
 
-  readonly property string statePath: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/hourly-chime.json"
+  Connections {
+    target: root.svc
+    function onChimed() {
+      root.flashOn = true
+      flashTimer.restart()
+    }
+  }
+
+  // Must sit at the root: a Timer nested inside KeyboardPanel would not run
+  // predictably while the panel is closed, which is exactly when the chime fires.
+  Timer {
+    id: flashTimer
+    interval: 3000
+    repeat: false
+    onTriggered: root.flashOn = false
+  }
 
   // -------------------------------------------------------------- i18n
   // Catalogs live in <plugin>/i18n/<language>.json beside the QML, following
@@ -66,139 +124,16 @@ Panel {
     return strings.t(key, fallback)
   }
 
+  // Display formatting for the quiet-hours row. The service keeps its own copy
+  // for the notification body and the saved state — four pure lines each, and a
+  // shared .js import would be more moving parts than it removes.
   function fmtTime(min) {
     var h = Math.floor(min / 60) % 24
     var m = min % 60
     return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m
   }
 
-  function parseTime(str, fallbackMin) {
-    var m = String(str || "").match(/^(\d{1,2}):(\d{2})$/)
-    if (!m) return fallbackMin
-    var v = Number(m[1]) * 60 + Number(m[2])
-    return (v >= 0 && v < 1440) ? v : fallbackMin
-  }
-
-  // DND check, supports ranges across midnight (e.g. 23:00–07:00).
-  function inDnd(minOfDay) {
-    if (dndStartMin === dndEndMin) return false
-    if (dndStartMin < dndEndMin) return minOfDay >= dndStartMin && minOfDay < dndEndMin
-    return minOfDay >= dndStartMin || minOfDay < dndEndMin
-  }
-
-  function loadState(text) {
-    var data = {}
-    try { data = JSON.parse(text) } catch (e) { data = {} }
-    chimeOn = data.enabled === true
-    dndStartMin = parseTime(data.dndStart, 23 * 60)
-    dndEndMin = parseTime(data.dndEnd, 7 * 60)
-  }
-
-  function saveState() {
-    // Older versions also stored a reminder list under "alarms"; it is simply
-    // dropped here, so the file is rewritten clean on the first save.
-    stateFile.setText(JSON.stringify({
-      enabled: root.chimeOn,
-      dndStart: fmtTime(root.dndStartMin),
-      dndEnd: fmtTime(root.dndEndMin)
-    }, null, 2) + "\n")
-  }
-
-  function shiftDndStart(delta) {
-    root.dndStartMin = ((root.dndStartMin + delta) % 1440 + 1440) % 1440
-    root.saveState()
-  }
-
-  function shiftDndEnd(delta) {
-    root.dndEndMin = ((root.dndEndMin + delta) % 1440 + 1440) % 1440
-    root.saveState()
-  }
-
-  FileView {
-    id: stateFile
-    path: root.statePath
-    watchChanges: true
-    atomicWrites: true
-    printErrors: false
-    onLoaded: root.loadState(text())
-    onLoadFailed: root.loadState("{}")
-    onFileChanged: reload()
-  }
-
-  // ------------------------------------------------------------- fire
-  readonly property string chimePath: Qt.resolvedUrl("chime.wav").toString().replace(/^file:\/\//, "")
-
-  function fireChime(minOfDay) {
-    if (!root.chimeOn) return
-    if (root.inDnd(minOfDay)) return
-    Quickshell.execDetached(["paplay", root.chimePath])
-    Quickshell.execDetached([
-      "notify-send", "-a", "hourly-chime",
-      root.tr("hourlyChime.notificationTitle", "Hourly Chime"),
-      root.tr("hourlyChime.notificationBody", "It's %1").arg(fmtTime(minOfDay))
-    ])
-    // Light up in step with the sound; silent hours return above, so no flash.
-    root.flashOn = true
-    flashTimer.restart()
-  }
-
-  // Must sit at the root: a Timer nested inside KeyboardPanel would not run
-  // predictably while the panel is closed, which is exactly when the chime fires.
-  Timer {
-    id: flashTimer
-    interval: 3000
-    repeat: false
-    onTriggered: root.flashOn = false
-  }
-
-  // ------------------------------------------------------- minute tick
-  // Aim a little AFTER the next minute boundary, not exactly at it. QQmlTimer
-  // schedules the next tick relative to the *previous tick timestamp*, but the
-  // Date below is read a few ms later inside the handler; targeting :00.000
-  // made the next tick land at :59.99x — still minute 0 — so the hour chimed
-  // twice (:00.003 and :00.998). The 50 ms epsilon keeps ticks on the far
-  // side of the boundary; hourKey() below is the hard guarantee if a slow
-  // handler, a suspend or a clock step defeats it anyway.
-  // See tools/repro-double-chime.mjs for the regression replay.
-  function msToNextMinute() {
-    var now = new Date()
-    var next = new Date(now.getFullYear(), now.getMonth(), now.getDate(),
-                        now.getHours(), now.getMinutes() + 1, 0, 50)
-    // The clamp only guards a backwards clock step / DST normalisation.
-    return Math.max(50, next.getTime() - now.getTime())
-  }
-
-  // Second line of defence: one chime per wall-clock hour, whatever the tick
-  // timing. Deliberately conservative — if the clock steps or DST repeats an
-  // hour, we would rather skip than chime twice. The hour is marked handled
-  // even when the chime is off or inside the quiet window: no late catch-up.
-  function hourKey(d) {
-    return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate() + "-" + d.getHours()
-  }
-
-  // Wake every minute and fire at :00. If a tick was missed (e.g. after
-  // sleep), realign silently — no catch-up.
-  Timer {
-    id: tickTimer
-    repeat: true
-    running: true
-    triggeredOnStart: false
-    interval: 60000
-    onTriggered: {
-      var now = new Date()
-      if (now.getMinutes() === 0) {
-        var key = root.hourKey(now)
-        if (key !== root.lastFiredHour) {
-          root.lastFiredHour = key
-          root.fireChime(now.getHours() * 60 + now.getMinutes())
-        }
-      }
-      tickTimer.interval = root.msToNextMinute()
-    }
-  }
-
   Component.onCompleted: {
-    tickTimer.interval = root.msToNextMinute()
     // The catalogs are read silently (printErrors: false), so an unresolved
     // directory would just look like "no translation exists" — say so once.
     if (root.i18nDir === "")
@@ -290,8 +225,9 @@ Panel {
           checked: root.chimeOn
           foreground: root.foreground
           onToggled: {
-            root.chimeOn = !root.chimeOn  // ToggleSwitch does not flip itself; caller owns the value
-            root.saveState()
+            // ToggleSwitch does not flip itself; the service owns the value and
+            // writes it through, so every monitor bar follows the same file.
+            if (root.svc) root.svc.setEnabled(!root.chimeOn)
           }
         }
       }
@@ -317,7 +253,7 @@ Panel {
           anchors.leftMargin: Style.space(10)
           anchors.verticalCenter: parent.verticalCenter
           glyph: "-"
-          onStepped: root.shiftDndStart(-15)
+          onStepped: if (root.svc) root.svc.shiftDndStart(-15)
         }
         Text {
           id: dndTimeStart
@@ -335,7 +271,7 @@ Panel {
           anchors.leftMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           glyph: "+"
-          onStepped: root.shiftDndStart(15)
+          onStepped: if (root.svc) root.svc.shiftDndStart(15)
         }
 
         // Range connector between the two groups, centered in the gap
@@ -357,7 +293,7 @@ Panel {
           anchors.rightMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           glyph: "-"
-          onStepped: root.shiftDndEnd(-15)
+          onStepped: if (root.svc) root.svc.shiftDndEnd(-15)
         }
         Text {
           id: dndTimeEnd
@@ -374,7 +310,7 @@ Panel {
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           glyph: "+"
-          onStepped: root.shiftDndEnd(15)
+          onStepped: if (root.svc) root.svc.shiftDndEnd(15)
         }
       }
     }

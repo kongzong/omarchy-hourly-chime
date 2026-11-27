@@ -23,7 +23,7 @@ tells you that *time is passing*.
 
 This widget does exactly one thing and then gets out of the way: at `:00` it
 plays a single 0.08 s beep and posts one notification — "It's 09:00". No
-schedule to maintain, no dashboard, no network, no background service.
+schedule to maintain, no dashboard, no network, no daemon.
 
 **Pick this if** you lose track of time at a desk and want an audible hour
 marker, like a watch that beeps on the hour.
@@ -40,6 +40,9 @@ or the machine is muted most of the day anyway.
   notification "It's HH:00"; toggleable in the panel
 - **Do-not-disturb window**: −/+ steppers (15 min steps), default 23:00–07:00,
   supports ranges across midnight; the chime stays silent inside it
+- **Rings once, whatever the setup**: the timer and the playback live in a
+  single headless service, not in the bar widget — bar widgets are instantiated
+  per monitor, so a chime living in one of them would beep once per screen
 - **Follows the shell's display language** (Setup > Language): English,
   Simplified and Traditional Chinese ship today, switching needs no restart
 - If the laptop sleeps through the chime, it realigns silently on wake —
@@ -150,7 +153,8 @@ translated by the shell (first-party plugins are English there too).
 ```
 .
 ├── manifest.json          # plugin descriptor (schemaVersion 1)
-├── Chime.qml              # bar icon + panel (chime / quiet hours)
+├── Service.qml            # headless singleton: tick, state file, playback
+├── Chime.qml              # bar icon + panel (the view; talks to the service)
 ├── chime.wav              # 2000 Hz square-wave single beep
 ├── preview.png            # marketplace card, 16:9 (drawn, not captured)
 ├── i18n/                  # display-language catalogs
@@ -162,7 +166,21 @@ translated by the shell (first-party plugins are English there too).
 └── tools/repro-double-chime.mjs  # timer regression replay (`node tools/…`)
 ```
 
+Two entry points, one implementation: the shell creates `Service.qml` once per
+session (`kinds: ["service", …]`) and instantiates `Chime.qml` once per monitor
+bar. The widget reaches the singleton through the shell's scoped lookup,
+`bar.shell.serviceFor(moduleName)`, which only ever resolves the caller's own
+service. Anything that must happen exactly once belongs in `Service.qml`.
+
 ## History
+
+2.2.0 moves the timer, the state file and the playback into a headless service.
+Bar widgets are created once per monitor — the shell itself notes that a fixed
+IPC target only routes to one of the per-monitor instances — so a chime living
+in the widget rang once per display. The bar widget is now only the view: it
+reads the service and forwards the toggle and the quiet-hours steppers, and it
+flashes its icon from the service's `chimed` signal, so every bar lights up in
+step with the single beep.
 
 2.1.3 lights the bar icon in the bar's active colour for three seconds when the
 chime rings. The watch glyph only says *time*; the flash is what says *it just

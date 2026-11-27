@@ -2,12 +2,13 @@
   "schemaVersion": 1,
   "id": "com.github.kongzong.hourly-chime",
   "name": "Hourly Chime",
-  "version": "2.1.3",
+  "version": "2.2.0",
   "author": "kongzong",
   "license": "MIT",
   "description": "A short beep at the top of every hour, with quiet hours at night (23:00-07:00 by default).",
-  "kinds": ["bar-widget"],
+  "kinds": ["service", "bar-widget"],
   "entryPoints": {
+    "service": "Service.qml",
     "barWidget": "Chime.qml"
   },
   "barWidget": {
