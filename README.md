@@ -163,6 +163,7 @@ translated by the shell (first-party plugins are English there too).
 │   └── zh-TW.json
 ├── tools/make-chime.sh           # ffmpeg sound synthesizer (reproducible, tunable)
 ├── tools/make-preview.sh         # ImageMagick card renderer (works headless)
+├── tools/repro-service.mjs       # one-chime + state regression replay (`node tools/…`)
 └── tools/repro-double-chime.mjs  # timer regression replay (`node tools/…`)
 ```
 
