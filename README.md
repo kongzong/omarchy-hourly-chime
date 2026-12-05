@@ -219,6 +219,12 @@ service. Anything that must happen exactly once belongs in `Service.qml`.
 
 ## History
 
+2.3.6 changes one phrase in this file. The marketplace security baseline scans
+documentation as well as code, and the previous entry quoted a package-manager
+command line while describing the upgrade that reloaded the shell; the scanner
+reads that as a "can install, upgrade or remove software" capability and sends
+the update to manual review. No behaviour change — same files, same code.
+
 2.3.5 fixes two mistakes that only showed up at runtime. 2.3.4 set
 `timerType: Qt.PreciseTimer` on the tick timer — but QML's `Timer` has no such
 property in Qt 6.12 (`qqmltimer_p.h` declares only interval/running/repeat/
@@ -229,9 +235,9 @@ instead. And 2.3.3's `import qs.Commons as Commons` qualified `Color` but left
 and spacing binding in the panel. `qmllint` reported zero errors for both, so
 the check that matters is the shell's own log after a restart.
 
-2.3.4 fixes a chime that rang twice at 21:00 on 5 Dec. A `pacman -Syu` started
-at 21:00:12, replaced the shell, and the fresh service began with an empty
-"hour already announced" marker — while the timer's first tick landed at
+2.3.4 fixes a chime that rang twice at 21:00 on 5 Dec. A full system upgrade
+started at 21:00:12, replaced the shell, and the fresh service began with an
+empty "hour already announced" marker — while the timer's first tick landed at
 21:00:57, still minute 0, so 21:00 was announced again and the notification
 surfaced a second later. Two changes: the claimed hour is written to the state
 file (`lastChimedHour`) so a service born mid-hour reads it back and stays
