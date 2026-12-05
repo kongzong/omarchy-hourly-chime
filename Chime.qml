@@ -179,14 +179,14 @@ Panel {
     signal stepped()
     text: glyph
     color: mouse.containsMouse ? root.accent : root.foreground
-    font.family: root.bar ? root.bar.fontFamily : Style.font.family
-    font.pixelSize: Style.font.body
+    font.family: root.bar ? root.bar.fontFamily : Commons.Style.font.family
+    font.pixelSize: Commons.Style.font.body
     font.weight: Font.DemiBold
 
     MouseArea {
       id: mouse
       anchors.fill: parent
-      anchors.margins: -Style.space(6)
+      anchors.margins: -Commons.Style.space(6)
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: parent.stepped()
@@ -227,13 +227,13 @@ Panel {
     owner: root
     bar: root.bar
     open: root.opened
-    contentWidth: panel.fittedContentWidth(Style.space(root.onVerticalBar ? 320 : 300))
-    contentHeight: panel.fittedContentHeight(column.implicitHeight, Style.space(520))
+    contentWidth: panel.fittedContentWidth(Commons.Style.space(root.onVerticalBar ? 320 : 300))
+    contentHeight: panel.fittedContentHeight(column.implicitHeight, Commons.Style.space(520))
 
     Column {
       id: column
       width: parent.width
-      spacing: Style.space(14)
+      spacing: Commons.Style.space(14)
 
       // ---- Chime toggle ----
       Item {
@@ -246,8 +246,8 @@ Panel {
           anchors.verticalCenter: parent.verticalCenter
           text: root.tr("hourlyChime.title", "Hourly Chime")
           color: root.foreground
-          font.family: bar ? bar.fontFamily : Style.font.family
-          font.pixelSize: Style.font.body
+          font.family: bar ? bar.fontFamily : Commons.Style.font.family
+          font.pixelSize: Commons.Style.font.body
           font.weight: Font.DemiBold
         }
 
@@ -268,7 +268,7 @@ Panel {
       // ---- DND window, visually part of the chime section ----
       Item {
         width: parent.width
-        height: Style.space(28)
+        height: Commons.Style.space(28)
 
         // Left: label + start group [- 23:00 +]
         Text {
@@ -277,13 +277,13 @@ Panel {
           anchors.verticalCenter: parent.verticalCenter
           text: root.tr("hourlyChime.doNotDisturb", "Do not disturb")
           color: root.dim
-          font.family: bar ? bar.fontFamily : Style.font.family
-          font.pixelSize: Style.font.bodySmall
+          font.family: bar ? bar.fontFamily : Commons.Style.font.family
+          font.pixelSize: Commons.Style.font.bodySmall
         }
         StepButton {
           id: dndMinusStart
           anchors.left: dndLabel.right
-          anchors.leftMargin: Style.space(10)
+          anchors.leftMargin: Commons.Style.space(10)
           anchors.verticalCenter: parent.verticalCenter
           glyph: "-"
           onStepped: if (root.svc) root.svc.shiftDndStart(-15)
@@ -291,17 +291,17 @@ Panel {
         Text {
           id: dndTimeStart
           anchors.left: dndMinusStart.right
-          anchors.leftMargin: Style.space(8)
+          anchors.leftMargin: Commons.Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           text: root.fmtTime(root.dndStartMin)
           color: root.foreground
-          font.family: bar ? bar.fontFamily : Style.font.family
-          font.pixelSize: Style.font.body
+          font.family: bar ? bar.fontFamily : Commons.Style.font.family
+          font.pixelSize: Commons.Style.font.body
         }
         StepButton {
           id: dndPlusStart
           anchors.left: dndTimeStart.right
-          anchors.leftMargin: Style.space(8)
+          anchors.leftMargin: Commons.Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           glyph: "+"
           onStepped: if (root.svc) root.svc.shiftDndStart(15)
@@ -315,15 +315,15 @@ Panel {
           horizontalAlignment: Text.AlignHCenter
           text: root.tr("hourlyChime.rangeTo", "to")
           color: root.dim
-          font.family: bar ? bar.fontFamily : Style.font.family
-          font.pixelSize: Style.font.body
+          font.family: bar ? bar.fontFamily : Commons.Style.font.family
+          font.pixelSize: Commons.Style.font.body
         }
 
         // Right: end group [- 07:00 +], flush right
         StepButton {
           id: dndMinusEnd
           anchors.right: dndTimeEnd.left
-          anchors.rightMargin: Style.space(8)
+          anchors.rightMargin: Commons.Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           glyph: "-"
           onStepped: if (root.svc) root.svc.shiftDndEnd(-15)
@@ -331,12 +331,12 @@ Panel {
         Text {
           id: dndTimeEnd
           anchors.right: dndPlusEnd.left
-          anchors.rightMargin: Style.space(8)
+          anchors.rightMargin: Commons.Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           text: root.fmtTime(root.dndEndMin)
           color: root.foreground
-          font.family: bar ? bar.fontFamily : Style.font.family
-          font.pixelSize: Style.font.body
+          font.family: bar ? bar.fontFamily : Commons.Style.font.family
+          font.pixelSize: Commons.Style.font.body
         }
         StepButton {
           id: dndPlusEnd

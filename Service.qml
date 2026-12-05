@@ -206,19 +206,19 @@ Item {
   }
 
   // ------------------------------------------------------- minute tick
-  // Aim a little AFTER the next minute boundary, not exactly at it. The Date
-  // below is read a few ms later inside the handler, so targeting :00.000 puts
-  // the tick at :59.99x — still minute 0. The 50 ms epsilon keeps it on the far
-  // side. It is only a margin, not the guarantee: the real one is that the
-  // timer runs as a PreciseTimer (below), because Qt's default CoarseTimer may
-  // fire up to 5% early — three seconds on a one-minute interval — and that is
-  // exactly what produced a second chime at 21:00:57 on 5 Dec, right after a
-  // package upgrade reloaded the shell mid-hour. See hourKey()/lastFiredHour.
+  // Aim a few hundred ms AFTER the next minute boundary, not at it. Two margins
+  // have to be covered by one epsilon: the Date read inside the handler happens
+  // ms later than the timer fired, and Qt's default CoarseTimer may fire up to
+  // 5% early — 150 ms on the 200–3000 ms intervals this usually uses, more on a
+  // freshly started instance's full 60 s. 300 ms keeps the tick inside minute 0
+  // in both cases; if it still lands early the next recomputed interval retries
+  // well within the 3 s window of isChimeTick(). Note there is no timerType to
+  // set: Qt 6.12's QML Timer has no such property (see the Timer below).
   // Regression replay: tools/repro-double-chime.mjs and repro-service.mjs.
   function msToNextMinute() {
     var now = new Date()
     var next = new Date(now.getFullYear(), now.getMonth(), now.getDate(),
-                        now.getHours(), now.getMinutes() + 1, 0, 50)
+                        now.getHours(), now.getMinutes() + 1, 0, 300)
     // The clamp only guards a backwards clock step / DST normalisation.
     return Math.max(50, next.getTime() - now.getTime())
   }
@@ -244,21 +244,19 @@ Item {
   // Wake every minute and fire at :00. If a tick was missed (e.g. after
   // sleep), realign silently — no catch-up.
   //
-  // PreciseTimer, not the default CoarseTimer: Qt lets a coarse timer fire up
-  // to 5% early, and 5% of 60 s is 3 s — enough for the tick to land at
-  // 21:00:57, which still reads as minute 0 and so still counts as the top of
-  // the hour. Combined with a reload that empties lastFiredHour, that is how
-  // one hour gets announced twice. A precise timer removes the early side; the
-  // 3 s late window in isChimeTick() absorbs the other side (a busy event loop
-  // during an upgrade delays the tick instead of advancing it), and
-  // lastFiredHour is what actually decides — one chime per wall-clock hour, no
-  // matter who ticks.
+  // No `timerType` here. QML's Timer does not have that property in Qt 6.12 —
+  // /usr/include/qt6/QtQmlMeta/6.12.1/QtQmlMeta/private/qqmltimer_p.h declares
+  // only interval/running/repeat/triggeredOnStart — and assigning it is a hard
+  // load error ("Cannot assign to non-existent property"), which took the whole
+  // service down. So the coarse-timer tolerance is handled where it belongs,
+  // in the maths below plus hourKey(): a tick a few hundred ms off the boundary
+  // either lands inside minute 0 (fine) or misses it and is retried on the next
+  // recomputed interval, and lastFiredHour still decides who may announce.
   Timer {
     id: tickTimer
     repeat: true
     running: true
     triggeredOnStart: false
-    timerType: Qt.PreciseTimer
     interval: 60000
     onTriggered: {
       var now = new Date()

@@ -219,16 +219,25 @@ service. Anything that must happen exactly once belongs in `Service.qml`.
 
 ## History
 
+2.3.5 fixes two mistakes that only showed up at runtime. 2.3.4 set
+`timerType: Qt.PreciseTimer` on the tick timer — but QML's `Timer` has no such
+property in Qt 6.12 (`qqmltimer_p.h` declares only interval/running/repeat/
+triggeredOnStart), so the service failed to load completely and nothing rang at
+all; the early-fire margin is handled by the 300 ms epsilon in `msToNextMinute()`
+instead. And 2.3.3's `import qs.Commons as Commons` qualified `Color` but left
+`Style` bare, which threw `ReferenceError: Style is not defined` on every font
+and spacing binding in the panel. `qmllint` reported zero errors for both, so
+the check that matters is the shell's own log after a restart.
+
 2.3.4 fixes a chime that rang twice at 21:00 on 5 Dec. A `pacman -Syu` started
 at 21:00:12, replaced the shell, and the fresh service began with an empty
-"hour already announced" marker — while Qt's default *coarse* timer, allowed to
-fire 5% early (three seconds on a minute), put its first tick at 21:00:57. That
-is still minute 0, so 21:00 was announced again and the notification surfaced a
-second later. Three changes: the tick timer is a `PreciseTimer`; the claimed
-hour is written to the state file (`lastChimedHour`) so a service born mid-hour
-reads it back and stays quiet; and a tick delayed by up to three seconds still
-counts as the top of the hour, so an upgrade that keeps the event loop busy
-cannot make the chime skip instead.
+"hour already announced" marker — while the timer's first tick landed at
+21:00:57, still minute 0, so 21:00 was announced again and the notification
+surfaced a second later. Two changes: the claimed hour is written to the state
+file (`lastChimedHour`) so a service born mid-hour reads it back and stays
+quiet; and a tick delayed by up to three seconds still counts as the top of the
+hour, so an upgrade that keeps the event loop busy cannot make the chime skip
+instead.
 
 2.3.3 qualifies every colour singleton through `import qs.Commons as Commons`.
 Qt 6.12 ships a `QtQuick.Color` type that shadows a bare `Color`, and the

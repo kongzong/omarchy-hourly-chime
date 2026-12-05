@@ -275,8 +275,15 @@ function countTimers(src) {
   return (src.match(/\bTimer\s*\{/g) || []).length;
 }
 check("Service.qml owns the repeating tick timer", /id:\s*tickTimer[\s\S]{0,200}?repeat:\s*true/.test(serviceSrc));
-check("the tick timer is precise — a coarse one fires up to 5% early (3 s at 60 s)",
-      /id:\s*tickTimer[\s\S]{0,300}?timerType:\s*Qt\.PreciseTimer/.test(serviceSrc));
+// Qt 6.12's QML Timer has no timerType property (qqmltimer_p.h declares only
+// interval/running/repeat/triggeredOnStart), and assigning it is a hard load
+// error that takes the whole service down. Pin its absence, not its presence.
+check("the tick timer does not set timerType — Qt 6.12's QML Timer lacks it",
+      !/timerType\s*:/.test(serviceSrc));
+// Comments are stripped first: prose may legitimately mention `Color.bar.active`.
+const widgetCode = widgetSrc.split("\n").map(l => l.replace(/\/\/.*$/, "")).join("\n");
+check("a bare Style./Color. reference is impossible with an aliased qs.Commons import",
+      !/(?<![.\w$])(Style|Color)\./.test(widgetCode));
 check("the tick goes through isChimeTick(), not an inline minute test",
       /onTriggered[\s\S]{0,120}?root\.isChimeTick\(now\)/.test(serviceSrc));
 check("the hour is claimed and persisted before every chime",
