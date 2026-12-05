@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Hourly chime — bar icon + popup panel (chime toggle + quiet hours).
@@ -22,12 +22,24 @@ Panel {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  readonly property color foreground: bar ? bar.foreground : Color.foreground
+  // A vertical bar (left/right screen edge) turns the slot into a square:
+  // BarIconButton already swaps its fixedWidth/fixedHeight on `bar.vertical`,
+  // and KeyboardPanel derives its barPos from the host bar, so this widget
+  // needs no separate layout branch. The flag is read for one real decision —
+  // a popup hanging off a side edge has the whole screen width to grow into,
+  // while one squeezed under a top/bottom bar sits between its neighbouring
+  // widgets — so the card is allowed to be a little wider on a vertical bar.
+  readonly property bool onVerticalBar: bar ? bar.vertical : false
+
+  // Colour singletons are qualified through the alias: Qt 6.12 ships its own
+  // QtQuick.Color type that shadows a bare `Color`, so the unqualified form is
+  // flagged (`qt612-unqualified-color`) and may break once the shadowing lands.
+  // `qs.Commons` exports the singleton `Color` (Commons/qmldir: `singleton Color
+  // 1.0 Color.qml`), which is why `Commons.Color.accent` resolves — an earlier
+  // note here claimed it threw a ReferenceError, and that was wrong.
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color dim: Qt.darker(foreground, 1.55)
-  // Resolved once at root. qs.Commons exports the singletons `Color` / `Style`
-  // / `Border` / `Util` — there is no type named `Commons`, so `Commons.Color`
-  // would throw ReferenceError the moment the binding is evaluated.
-  readonly property color accent: Color.accent
+  readonly property color accent: Commons.Color.accent
 
   // ----------------------------------------------------------- service
   // serviceFor() is the shell's own channel for a plugin to reach its own
@@ -134,7 +146,7 @@ Panel {
     return u.charAt(0) === "/" ? u.replace(/\/+$/, "") : ""
   }
 
-  Translations {
+  Commons.Translations {
     id: strings
     directory: root.i18nDir
   }
@@ -215,7 +227,7 @@ Panel {
     owner: root
     bar: root.bar
     open: root.opened
-    contentWidth: panel.fittedContentWidth(Style.space(300))
+    contentWidth: panel.fittedContentWidth(Style.space(root.onVerticalBar ? 320 : 300))
     contentHeight: panel.fittedContentHeight(column.implicitHeight, Style.space(520))
 
     Column {

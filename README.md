@@ -219,6 +219,14 @@ service. Anything that must happen exactly once belongs in `Service.qml`.
 
 ## History
 
+2.3.3 qualifies every colour singleton through `import qs.Commons as Commons`.
+Qt 6.12 ships a `QtQuick.Color` type that shadows a bare `Color`, and the
+marketplace's static check had flagged `Chime.qml` for it — the snapshot went
+live on 3 Dec carrying `omarchyCompat: needs-fixes` even though it worked. Same
+singleton, same colour, one alias. It also reads the bar's orientation: on a
+left/right bar the slot is a square (the button already flips its fixed size)
+and the popup hangs off a side edge, so the card gets a little more width.
+
 2.3.2 says what the thing actually is, after the plain statement rather than
 instead of it: "like the hourly signal on an old digital watch". Everything so
 far described the mechanism (a beep, a window, a service); the reason anyone
