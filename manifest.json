@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "com.github.kongzong.hourly-chime",
   "name": "Hourly Chime",
-  "version": "2.3.3",
+  "version": "2.3.4",
   "author": "kongzong",
   "license": "MIT",
   "description": "A short beep at the top of every hour, with quiet hours at night (23:00-07:00 by default) — like the hourly signal on an old digital watch.",

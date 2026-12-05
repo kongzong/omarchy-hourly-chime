@@ -105,6 +105,12 @@ Item {
     chimeOn = data.enabled === true
     dndStartMin = parseTime(data.dndStart, 23 * 60)
     dndEndMin = parseTime(data.dndEnd, 7 * 60)
+    // Persisted, because memory does not survive a shell reload. A package
+    // upgrade at 21:00:12 replacing the shell left the fresh service with an
+    // empty lastFiredHour, and it announced 21:00 a second time (see the tick
+    // below). Reading the hour back means even a service created in the middle
+    // of the hour knows it is already spoken for.
+    lastFiredHour = typeof data.lastChimedHour === "string" ? data.lastChimedHour : ""
   }
 
   function saveState() {
@@ -113,7 +119,8 @@ Item {
     stateFile.setText(JSON.stringify({
       enabled: root.chimeOn,
       dndStart: fmtTime(root.dndStartMin),
-      dndEnd: fmtTime(root.dndEndMin)
+      dndEnd: fmtTime(root.dndEndMin),
+      lastChimedHour: root.lastFiredHour
     }, null, 2) + "\n")
   }
 
@@ -199,14 +206,15 @@ Item {
   }
 
   // ------------------------------------------------------- minute tick
-  // Aim a little AFTER the next minute boundary, not exactly at it. QQmlTimer
-  // schedules the next tick relative to the *previous tick timestamp*, but the
-  // Date below is read a few ms later inside the handler; targeting :00.000
-  // made the next tick land at :59.99x — still minute 0 — so the hour chimed
-  // twice (:00.003 and :00.998). The 50 ms epsilon keeps ticks on the far
-  // side of the boundary; hourKey() below is the hard guarantee if a slow
-  // handler, a suspend or a clock step defeats it anyway.
-  // See tools/repro-double-chime.mjs for the regression replay.
+  // Aim a little AFTER the next minute boundary, not exactly at it. The Date
+  // below is read a few ms later inside the handler, so targeting :00.000 puts
+  // the tick at :59.99x — still minute 0. The 50 ms epsilon keeps it on the far
+  // side. It is only a margin, not the guarantee: the real one is that the
+  // timer runs as a PreciseTimer (below), because Qt's default CoarseTimer may
+  // fire up to 5% early — three seconds on a one-minute interval — and that is
+  // exactly what produced a second chime at 21:00:57 on 5 Dec, right after a
+  // package upgrade reloaded the shell mid-hour. See hourKey()/lastFiredHour.
+  // Regression replay: tools/repro-double-chime.mjs and repro-service.mjs.
   function msToNextMinute() {
     var now = new Date()
     var next = new Date(now.getFullYear(), now.getMonth(), now.getDate(),
@@ -223,21 +231,46 @@ Item {
     return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate() + "-" + d.getHours()
   }
 
+  // Does this minute announce an hour? Minute 0, plus the first three seconds
+  // of minute 1 so that a tick the event loop delayed (a package upgrade keeps
+  // it busy for minutes) still lands. This is only the "looks like the top of
+  // an hour" test — hourKey()/lastFiredHour is what refuses a second chime for
+  // an hour that already rang, which is the part that has to hold.
+  function isChimeTick(d) {
+    var m = d.getMinutes()
+    return m === 0 || (m === 1 && d.getSeconds() < 3)
+  }
+
   // Wake every minute and fire at :00. If a tick was missed (e.g. after
   // sleep), realign silently — no catch-up.
+  //
+  // PreciseTimer, not the default CoarseTimer: Qt lets a coarse timer fire up
+  // to 5% early, and 5% of 60 s is 3 s — enough for the tick to land at
+  // 21:00:57, which still reads as minute 0 and so still counts as the top of
+  // the hour. Combined with a reload that empties lastFiredHour, that is how
+  // one hour gets announced twice. A precise timer removes the early side; the
+  // 3 s late window in isChimeTick() absorbs the other side (a busy event loop
+  // during an upgrade delays the tick instead of advancing it), and
+  // lastFiredHour is what actually decides — one chime per wall-clock hour, no
+  // matter who ticks.
   Timer {
     id: tickTimer
     repeat: true
     running: true
     triggeredOnStart: false
+    timerType: Qt.PreciseTimer
     interval: 60000
     onTriggered: {
       var now = new Date()
-      if (now.getMinutes() === 0) {
+      if (root.isChimeTick(now)) {
         var key = root.hourKey(now)
         if (key !== root.lastFiredHour) {
           root.lastFiredHour = key
-          root.fireChime(now.getHours() * 60 + now.getMinutes())
+          // Persist before playing, so the hour is claimed even if playback or
+          // the notification is what fails. Also what a reloaded service reads.
+          root.saveState()
+          // Announce the hour that just passed, not the second we are in.
+          root.fireChime(now.getHours() * 60)
         }
       }
       tickTimer.interval = root.msToNextMinute()

@@ -219,6 +219,17 @@ service. Anything that must happen exactly once belongs in `Service.qml`.
 
 ## History
 
+2.3.4 fixes a chime that rang twice at 21:00 on 5 Dec. A `pacman -Syu` started
+at 21:00:12, replaced the shell, and the fresh service began with an empty
+"hour already announced" marker — while Qt's default *coarse* timer, allowed to
+fire 5% early (three seconds on a minute), put its first tick at 21:00:57. That
+is still minute 0, so 21:00 was announced again and the notification surfaced a
+second later. Three changes: the tick timer is a `PreciseTimer`; the claimed
+hour is written to the state file (`lastChimedHour`) so a service born mid-hour
+reads it back and stays quiet; and a tick delayed by up to three seconds still
+counts as the top of the hour, so an upgrade that keeps the event loop busy
+cannot make the chime skip instead.
+
 2.3.3 qualifies every colour singleton through `import qs.Commons as Commons`.
 Qt 6.12 ships a `QtQuick.Color` type that shadows a bare `Color`, and the
 marketplace's static check had flagged `Chime.qml` for it — the snapshot went

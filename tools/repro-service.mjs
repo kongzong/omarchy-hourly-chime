@@ -55,7 +55,7 @@ ctx.Quickshell.execDetached = function(a) { calls.push(a); };
 
 const names = ["fmtTime", "parseTime", "inDnd", "loadState", "saveState",
                "setEnabled", "shiftDndStart", "shiftDndEnd", "fireChime",
-               "msToNextMinute", "hourKey",
+               "msToNextMinute", "hourKey", "isChimeTick",
                "parseStrict", "setDnd", "ringNow", "statusJson"];
 const body = names.map(n => grab(serviceSrc, n)).join("\n\n");
 const expose = names.map(n => "this." + n + " = " + n + ";").join("\n");
@@ -117,40 +117,72 @@ reset(); S.fireChime(23 * 60);
 check("23:00 (DND start) -> silent", calls.length === 0 && chimeCount === 0);
 
 // ------------------------------------------- one chime per wall-clock hour
-// Simulate a bar tick storm: five ticks all inside minute 0 of the same hour.
+// Simulate a bar tick storm: five ticks all inside the chime window of the
+// same hour.
 root.chimeOn = true; root.dndStartMin = 1380; root.dndEndMin = 420;
 root.lastFiredHour = "";
 reset();
 const hourDate = new Date(2026, 10, 27, 9, 0, 3);
 for (let i = 0; i < 5; i++) {
-  const key = S.hourKey(hourDate);
-  if (key !== root.lastFiredHour) {
-    root.lastFiredHour = key;
-    S.fireChime(hourDate.getHours() * 60 + hourDate.getMinutes());
+  if (S.isChimeTick(hourDate)) {
+    const key = S.hourKey(hourDate);
+    if (key !== root.lastFiredHour) {
+      root.lastFiredHour = key;
+      S.fireChime(hourDate.getHours() * 60);
+    }
   }
 }
 check("five ticks inside 09:0x -> exactly one chime", chimeCount === 1, chimeCount);
 check("...and exactly one paplay+notify pair", calls.length === 2, calls.length);
+
+// The chime window itself.
+check("09:00:00 is a chime tick", S.isChimeTick(new Date(2026, 10, 27, 9, 0, 0)) === true);
+check("09:00:57 is a chime tick (still minute 0)",
+      S.isChimeTick(new Date(2026, 10, 27, 9, 0, 57)) === true);
+check("09:01:02 is a chime tick (late tick tolerated)",
+      S.isChimeTick(new Date(2026, 10, 27, 9, 1, 2)) === true);
+check("09:01:03 is not a chime tick",
+      S.isChimeTick(new Date(2026, 10, 27, 9, 1, 3)) === false);
+check("09:02:00 is not a chime tick",
+      S.isChimeTick(new Date(2026, 10, 27, 9, 2, 0)) === false);
+
+// The 5 Dec 21:00 bug: a package upgrade reloaded the shell at 21:00:12, the
+// new service had an empty lastFiredHour, and its first tick landed at
+// 21:00:57 (a coarse timer fires up to 5% early) — minute 0 again, so it
+// announced 21:00 twice. A reloaded service must read the hour back from disk.
+reset();
+S.loadState('{"enabled":true,"dndStart":"23:00","dndEnd":"07:00","lastChimedHour":"2026-11-5-21"}');
+check("loadState restores the claimed hour",
+      root.lastFiredHour === "2026-11-5-21", root.lastFiredHour);
+const reloadTick = new Date(2026, 11, 5, 21, 0, 57);
+check("reloaded service still sees 21:00:57 as a tick", S.isChimeTick(reloadTick) === true);
+check("...but the hour key matches, so it stays quiet",
+      S.hourKey(reloadTick) === root.lastFiredHour);
+reset();
+if (S.isChimeTick(reloadTick) && S.hourKey(reloadTick) !== root.lastFiredHour)
+  S.fireChime(reloadTick.getHours() * 60);
+check("=> no second chime after a reload mid-hour", chimeCount === 0 && calls.length === 0);
 
 // Next hour is a new key, so it rings again.
 reset();
 const nextHour = new Date(2026, 10, 27, 10, 0, 2);
 const k2 = S.hourKey(nextHour);
 check("10:00 is a fresh hour key", k2 !== root.lastFiredHour);
-if (k2 !== root.lastFiredHour) { root.lastFiredHour = k2; S.fireChime(600); }
+if (S.isChimeTick(nextHour) && k2 !== root.lastFiredHour) { root.lastFiredHour = k2; S.fireChime(600); }
 check("10:00 rings again", chimeCount === 1);
 
 // A skipped hour (sleep) must not catch up: the key is marked, nothing fires.
 reset();
 const wake = new Date(2026, 10, 27, 14, 26, 0);
-check("waking at :26 fires nothing (minute != 0)", wake.getMinutes() !== 0);
+check("waking at :26 is not a chime tick", S.isChimeTick(wake) === false);
 
 // ----------------------------------------------------------- state write
 root.chimeOn = false; root.dndStartMin = 1380; root.dndEndMin = 420;
 reset(); S.saveState();
 const saved = JSON.parse(stateWrites[0]);
-check("saveState writes exactly enabled/dndStart/dndEnd",
-      Object.keys(saved).sort().join(",") === "dndEnd,dndStart,enabled", Object.keys(saved).join(","));
+check("saveState writes enabled/dndStart/dndEnd/lastChimedHour",
+      Object.keys(saved).sort().join(",") === "dndEnd,dndStart,enabled,lastChimedHour",
+      Object.keys(saved).join(","));
 check("saveState drops the legacy alarms key", !("alarms" in saved));
 
 reset();
@@ -243,6 +275,12 @@ function countTimers(src) {
   return (src.match(/\bTimer\s*\{/g) || []).length;
 }
 check("Service.qml owns the repeating tick timer", /id:\s*tickTimer[\s\S]{0,200}?repeat:\s*true/.test(serviceSrc));
+check("the tick timer is precise — a coarse one fires up to 5% early (3 s at 60 s)",
+      /id:\s*tickTimer[\s\S]{0,300}?timerType:\s*Qt\.PreciseTimer/.test(serviceSrc));
+check("the tick goes through isChimeTick(), not an inline minute test",
+      /onTriggered[\s\S]{0,120}?root\.isChimeTick\(now\)/.test(serviceSrc));
+check("the hour is claimed and persisted before every chime",
+      /lastFiredHour = key[\s\S]{0,220}?root\.saveState\(\)[\s\S]{0,220}?root\.fireChime/.test(serviceSrc));
 check("Service.qml owns playback", /"paplay"/.test(serviceSrc) && /"notify-send"/.test(serviceSrc));
 check("Chime.qml no longer plays or notifies",
       !/"paplay"/.test(widgetSrc) && !/"notify-send"/.test(widgetSrc));
